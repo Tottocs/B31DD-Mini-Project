@@ -12,23 +12,23 @@
 void init_timer0();
 void init_portd();
 void init_adc();
-uint8_t adc_to_pwm(uint16_t adc);
 void set_haptic(uint8_t pwm);
+void timer1_delay_500ms();
 
 #define CLK_FREQ 16000000UL	
-#define PWM_SHIFT_FACTOR 2
+#define MAX_PWM 255
 
 //PORTS
 #define PIN_D_DIR (1<<PORTD6) 
 
 //ADC
-#define VREF ((0<<REFS1)|(1<<REFS0))
+#define VREF ((0<<REFS1)|(1<<REFS0)|(1<<ADLAR))
 #define ADC_PIN 0
-#define ADC_SPD ((ADPS2<<1)|(ADPS1<<1)|(ADPS0<<1))
-#define ADC_CONTROL ((1<<ADEN)|(1<<ADIE))
+#define ADC_SPD ((1<<ADPS2)|(1<<ADPS1)|(0<<ADPS0))	//clk/64
+#define ADC_CONTROL ((1<<ADEN)|(1<<ADIE)|(ADC_SPD))	//Enabling adc and interrupts
  
 //TIMER0
-#define WAVEGEN_MODE_1 ((1<<WGM01)|(1<<WGM01))
+#define WAVEGEN_MODE_1 ((1<<WGM01)|(1<<WGM00))
 #define WAVEGEN_MODE_2 (0<<WGM02)
 #define COMP_MATCH_A ((1<<COM0A1)|(0<<COM0A0))
 #define COMP_MATCH_B ((0<<COM0B1)|(0<<COM0B0))
@@ -41,8 +41,12 @@ fOCnx = fclk/(N*256)
 N = 8
 */
 
-volatile uint16_t pot_val = 0;
-uint16_t haptic_str = 0;
+//TIMER1
+#define OP_MODE			(1<<WGM12)			//Set to CTC
+#define PRESCALER_MODE	(1<<CS12)|(0<<CS11)|(0<<CS10) //Set to clk0/256
+
+volatile uint8_t pot_val = 0;
+volatile uint8_t haptic_str = 0;
 
 int main(void)
 {
@@ -54,14 +58,13 @@ int main(void)
 	
     while (1) 
     {
-		haptic_str = adc_to_pwm(pot_val);
-		set_haptic(haptic_str);
+		set_haptic(MAX_PWM);
     }
 }
 
 ISR (ADC_vect)
 {
-	pot_val = ADC;
+	pot_val = ADCH;
 	ADCSRA |= (1 << ADSC);
 }
 
@@ -81,12 +84,8 @@ void init_adc()
 {
 	ADMUX = VREF|ADC_PIN;
 	ADCSRA = ADC_CONTROL;
+	DIDR0 = (1<<ADC0D);
 	ADCSRA |= (1 << ADSC); //Start conversion
-}
-
-uint8_t adc_to_pwm(uint16_t adc)
-{
-	return (uint8_t)(adc >> PWM_SHIFT_FACTOR);
 }
 
 void set_haptic(uint8_t pwm)
