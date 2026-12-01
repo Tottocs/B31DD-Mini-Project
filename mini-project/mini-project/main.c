@@ -48,8 +48,16 @@ N = 8
 #define T1_PRESCALER_MODE	(1<<CS12)|(0<<CS11)|(0<<CS10) //Set to clk0/256
 #define PRESCALER_N 256UL
 #define DELAY_MS 30UL
+
 //Division by 1000 for delay in ms
-volatile uint16_t timer_steps = DELAY_MS*(F_CPU/1000)/PRESCALER_N;
+volatile uint16_t timer_steps = (F_CPU/1000)/PRESCALER_N;
+
+/*
+//F_CPU=16*10^6
+PRESCALER = 256
+STEPS for 1 ms = (F_CPU/PRESCALER)
+1 step = 62.5us
+*/
 
 volatile uint8_t pot_val = 0;
 volatile uint8_t haptic_str = 0;
@@ -145,7 +153,7 @@ void set_haptic(uint8_t pwm)
 	return;
 }
 
-void timer1_delay_20ms()
+void timer1_delay_20ms() //Need to make timer interrupt
 {
 	TCCR1B |= T1_PRESCALER_MODE;
 	//Starting timer 1 with prescaler set to 256
