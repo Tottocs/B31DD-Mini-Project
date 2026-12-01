@@ -70,3 +70,5 @@ dkms.conf
 #User Specific Files
 *.atsuo
  
+#CAD
+*OldVersions/
