@@ -8,21 +8,47 @@
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <stdlib.h>
+#include <stdbool.h>
+
 
 void init_timer0();
 void init_timer1();
 void init_portd();
 void init_adc();
+void init_int0();
+
 void set_haptic(uint8_t pwm);
-void timer1_delay_20ms();
+void timer1_delay_ms(uint16_t ms);
+void timer1_start(uint16_t ms);
+void timer1_stop();
+uint8_t check_sec(uint8_t cur_sec,
+				  uint8_t* addr_prev_sec,
+				  uint8_t c_sec);
+void button_press(); 
+uint8_t section(uint8_t pot_val);
 
 #define F_CPU 16000000UL	
-#define MAX_PWM 255
-#define MIN_PWM 0
+
+//Haptic time lengths (ms)
+#define STRONG 40
+#define WEAK 100
+
+//States
+#define ERROR 0
+#define START 1
+#define NORMAL 2
+#define CLICK 3 
+#define BUTTON 4
+#define SUCCESS 9
+#define FAILED 10
 
 //PORTS
-#define PIN_D_DIR (1<<PORTD6)
+#define PORTD_DIR ((0<<PORTD2)|(1<<PORTD6))
+#define PORTD_VAL (1<<PORTD2) //Pull-up int0 pin
 //#define PIN_B_DIR 0xFF //All output
+
+//External interrupt
+#define INT0_SEN_CONT ((1<<ISC01)|(1<<ISC00))
 
 //ADC
 #define VREF ((0<<REFS1)|(1<<REFS0)|(1<<ADLAR))
@@ -31,9 +57,11 @@ void timer1_delay_20ms();
 #define ADC_CONTROL ((1<<ADEN)|(1<<ADIE)|(ADC_SPD))	//Enabling adc and interrupts
  
 //TIMER0
-#define WAVEGEN_MODE_1 ((1<<WGM01)|(1<<WGM00))
-#define WAVEGEN_MODE_2 (0<<WGM02)
-#define COMP_MATCH_A ((1<<COM0A1)|(0<<COM0A0))
+#define MAX_PWM 255
+#define MIN_PWM 0
+#define T0_WAVEGEN_MODE_1 ((1<<WGM01)|(1<<WGM00))
+#define T0_WAVEGEN_MODE_2 (0<<WGM02)
+#define T0_COMP_MATCH_A   ((1<<COM0A1)|(0<<COM0A0))
 #define T0_PRESCALER_MODE ((0<<CS02)|(1<<CS01)|(0<<CS00))
 
 /*
@@ -44,53 +72,114 @@ N = 8
 */
 
 //TIMER1
-#define OP_MODE			(1<<WGM12)			//Set to CTC
-#define T1_PRESCALER_MODE	(1<<CS12)|(0<<CS11)|(0<<CS10) //Set to clk0/256
-#define PRESCALER_N 256UL
-#define DELAY_MS 30UL
+#define T1_OP_MODE			(1<<WGM12)			//Set to CTC
+#define T1_PRESCALER_MODE	((1<<CS12)|(0<<CS11)|(0<<CS10)) //Set to clk0/256
+#define T1_INT_EN (1<<OCIE1A) //Enabling compare match A interrupt
 
+#define T1_PRESCALER_N 256UL
+#define T1_ST_MS 2 //
+#define T1_ST_DIV_FACT 1 // (2ms>>1) = 1ms
+
+#define CLICK_LEN_MS ((uint16_t)40) //ms
 //Division by 1000 for delay in ms
-volatile uint16_t timer_steps = (F_CPU/1000)/PRESCALER_N;
+volatile uint16_t steps_ms = T1_ST_MS*(F_CPU/1000)/T1_PRESCALER_N;
 
 /*
 //F_CPU=16*10^6
 PRESCALER = 256
-STEPS for 1 ms = (F_CPU/PRESCALER)
-1 step = 62.5us
+STEPS for 2 ms = (F_CPU/1000)/PRESCALER = 125 
+Cannot do exactly 1ms but not needed for this project.
+1 step = 1/(16,000,000)*256 = 16us
+125*16us = 2ms
+*/
+
+
+#define N_HAP_SEC 16
+#define NO_SEC 0x7F //127
+#define SEC_SAME 0
+#define SEC_DIFF 1
+#define SEC_CORR 2
+
+/*
+Haptic click by turning pot
+0-15 > click > 16-31 (changing section will create click)
+256/16 = 16 possible sections
+if section different > click with corresponding section
+take pot value add 1 > 1-256
+pot value / 16 will give section when truncating
 */
 
 volatile uint8_t pot_val = 0;
-volatile uint8_t haptic_str = 0;
+//volatile uint8_t haptic_str = 0;
+uint8_t cur_pot_sec = NO_SEC;
+uint8_t prev_pot_sec = NO_SEC;
+volatile uint8_t state = START;
+volatile bool button_flag = false;
+
+uint8_t unlock_sec = 0;
+uint8_t change = 0;
 
 int main(void)
 {
     //Setup
     init_portd();
-	//init_portb();
+	init_int0();
     init_timer0();
 	init_timer1();
+	
     sei();
     init_adc();
 	
     while (1) 
     {
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		timer1_delay_20ms();
-		
-
-		set_haptic(MAX_PWM);
-		timer1_delay_20ms();
-		set_haptic(MIN_PWM);
+		switch (state) 
+		{
+			case START:
+				timer1_start(0);
+				while(~(button_flag))
+				{
+					
+				}
+				button_flag = false;
+				srand((uint8_t)TCNT1);
+				timer1_stop();
+				unlock_sec = (rand()%N_HAP_SEC);
+				state = NORMAL;
+				
+			case NORMAL:
+				cur_pot_sec = section(pot_val);
+				change = check_sec(cur_pot_sec, &prev_pot_sec, unlock_sec);
+				
+				if (change)
+				{
+					state = CLICK;
+				}
+				break;
+				
+				if (button_flag)
+				{
+					button_press();
+				}
+				break;
+			case CLICK:
+				if (change == SEC_DIFF)
+				{
+					set_haptic(MAX_PWM);
+					timer1_start(WEAK);
+				}
+				else if (change == SEC_CORR)
+				{
+					set_haptic(MAX_PWM);
+					timer1_start(STRONG);
+				}
+				state = NORMAL;
+				break;
+				
+			case FAILED:
+				//Sirens
+			default:
+				state = START;
+		}
     }
 }
 
@@ -100,23 +189,35 @@ ISR (ADC_vect)
 	ADCSRA |= (1 << ADSC);
 }
 
+ISR (TIMER1_COMPA_vect)
+{
+	set_haptic(0);
+	timer1_stop();
+}
+
+ISR (INT0_vect)
+{
+	button_flag = true;
+}
+
 void init_timer0()
 {
 	OCR0A = 0;
-	TCCR0A = WAVEGEN_MODE_1|COMP_MATCH_A;
-	TCCR0B = T0_PRESCALER_MODE|WAVEGEN_MODE_2;
+	TCCR0A = T0_WAVEGEN_MODE_1|T0_COMP_MATCH_A;
+	TCCR0B = T0_PRESCALER_MODE|T0_WAVEGEN_MODE_2;
 }
 
 void init_timer1()
 {
-	TCCR1B |= OP_MODE; //Set timer 1 to CTC mode
-	OCR1A = timer_steps; //Set counter compare val
-	TCNT1 = 0x0000;	//Set counter start val
+	TCCR1B |= T1_OP_MODE; //Set timer 1 to CTC mode
+	TIMSK1 = T1_INT_EN; //Enabling interrupts
+	TCNT1 = 0;	//Set counter start val
 }
 
 void init_portd()
 {
-	DDRD = PIN_D_DIR; //PWM OUT
+	DDRD = PORTD_DIR; //PWM OUT
+	PORTD = PORTD_VAL;
 }
 /*
 void init_portb()
@@ -124,11 +225,18 @@ void init_portb()
 	DDRB = PIN_B_DIR; //PWM OUT
 }
 */
+
+void init_int0()
+{
+	EICRA |= INT0_SEN_CONT;
+	EIMSK |= (1<<INT0);
+}
+
 void init_adc()
 {
 	ADMUX = VREF|ADC_PIN;
 	ADCSRA = ADC_CONTROL;
-	DIDR0 = (1<<ADC0D);
+	//DIDR0 = (1<<ADC0D);
 	ADCSRA |= (1 << ADSC); //Start conversion
 }
 
@@ -136,34 +244,94 @@ void set_haptic(uint8_t pwm)
 {
 	if (pwm == MIN_PWM)
 	{
-		TCCR0A &= ~COMP_MATCH_A;
-		PORTD &= ~(1 << PORTD6);
+		TCCR0A &= ~T0_COMP_MATCH_A;
 		PORTD &= ~(1 << PORTD6);
 	}
 	else if (pwm == MAX_PWM)
 	{
-		TCCR0A &= ~COMP_MATCH_A;
+		TCCR0A &= ~T0_COMP_MATCH_A;
 		PORTD |= (1 << PORTD6);
 	}
 	else
 	{
-		TCCR0A |= COMP_MATCH_A;
+		TCCR0A |= T0_COMP_MATCH_A;
 		OCR0A = pwm;
 	}
 	return;
 }
 
-void timer1_delay_20ms() //Need to make timer interrupt
+void timer1_start(uint16_t ms)
+{
+	TCNT1 = 0;
+	TCCR1B |= T1_PRESCALER_MODE;
+	OCR1A = ((ms*steps_ms)>>T1_ST_DIV_FACT);
+}
+
+void timer1_stop()
+{
+	TCCR1B &= ~(T1_PRESCALER_MODE);
+	TCNT1 = 0;
+}
+
+void timer1_delay_ms(uint16_t ms) //Need to make timer interrupt
 {
 	TCCR1B |= T1_PRESCALER_MODE;
-	//Starting timer 1 with prescaler set to 256
+	OCR1A = ((ms*steps_ms)>>T1_ST_DIV_FACT); //Dividing 2ms/2=1ms
+	//Starting timer 1
 	while(!(TIFR1 & (1<<OCF1A)))
 	{
 		
 	}
 	TCCR1B ^= T1_PRESCALER_MODE; //Turning timer 1 off
-	TCNT1 = 0x0000;			//Resetting counter
+	TCNT1 = 0;			//Resetting counter
 	TIFR1 |= (1<<OCF1A);	//Resetting flag
 
 	return;
+}
+
+uint8_t check_sec(uint8_t cur_sec, 
+				  uint8_t* addr_prev_sec, 
+				  uint8_t c_sec)
+{
+	// returns 0 (same section), 1 (different section), 2 (correct section)
+	uint8_t temp_sec;
+	temp_sec = *addr_prev_sec;
+	*addr_prev_sec = cur_sec; //Changing previous section value to current
+	
+	//If same section or no section
+	if ((cur_sec == temp_sec)||(cur_sec >= N_HAP_SEC))
+	{	
+		return SEC_SAME;
+	}
+	//If different section 
+	else if (cur_sec != c_sec)
+	{
+		return SEC_DIFF;
+	}
+	else if (cur_sec == c_sec)
+	{
+		return SEC_CORR;
+	}
+	else
+	{
+		return SEC_SAME;
+	}
+}
+
+void button_press()
+{
+	if ((cur_pot_sec != unlock_sec))
+	{
+		state = FAILED;
+	}
+	else if ((cur_pot_sec == unlock_sec)) //might not need
+	{
+		state = SUCCESS;
+	}
+	button_flag = false;
+}
+
+uint8_t section(uint8_t pot_val)
+{
+	 return pot_val/N_HAP_SEC;
 }
