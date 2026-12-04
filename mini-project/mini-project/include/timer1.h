@@ -1,0 +1,10 @@
+#ifndef TIMER1_H
+#define TIMER1_H
+
+void init_timer1(uint8_t tccr1a,
+                 uint8_t tccr1b, 
+                 uint8_t timsk1);
+void timer1_start(uint16_t ms);
+void timer1_stop();
+
+#endif
