@@ -1,9 +1,13 @@
+/*
+Author: Tottocs
+*/
+
 #include <avr/io.h>
 #include <avr/interrupt.h> 
 #include <stdio.h>
 #include <stdlib.h>
-//#include <util/atomic.h>
 #include "include/timer1.h"
+
 
 #ifndef F_CPU
 #define F_CPU 16000000UL
@@ -28,11 +32,6 @@ Cannot do exactly 1ms but not needed for this project.
 125*16us = 2ms
 */
 
-/*
-static uint8_t s_tccr1a;
-static uint8_t s_tccr1b;
-static uint8_t s_timsk1;
-*/
 static uint8_t precaler_bits;
 
 
@@ -40,12 +39,6 @@ void init_timer1(uint8_t tccr1a,
                  uint8_t tccr1b, 
                  uint8_t timsk1)
 {
-    //Storing for local use
-	/*
-    s_tccr1a = tccr1a; 
-    s_tccr1b = tccr1b;
-    s_timsk1 = timsk1;
-    */
 	precaler_bits = (PS_MASK & tccr1b); //Storing prescaler separately
 	
 	if ((precaler_bits > 0) && (precaler_bits <= PRESCALER_OPTIONS))
@@ -61,31 +54,32 @@ void init_timer1(uint8_t tccr1a,
 
 void timer1_start(uint16_t ms)
 {
+	//Working ticks from ms
 	uint32_t ticks = ((uint32_t)ms * steps) >> ST_DIV_FACT;
-	if (ticks > MAX_TICKS) 
+	if (ticks > MAX_TICKS)	//Ensuring not too high
 	{
 		ticks = MAX_TICKS;	
 	}
-	if (ticks == 0)     
+	if (ticks == 0)			//Ensuring not too low
 	{
 		ticks = 1;
 	}
 	
-	uint8_t sreg = SREG;
-	cli();
-	TCCR1B &= ~PS_MASK;			// stop
-	TCNT1 = 0;
-	OCR1A = (uint16_t)ticks;
-	TIFR1 |= (1 << OCF1A);		// clear stale match
-	TCCR1B |= precaler_bits;	// start
-	SREG = sreg;
+	uint8_t sreg = SREG;		
+	cli();						//Clearing interrupts
+	TCCR1B &= ~PS_MASK;			//Stop
+	TCNT1 = 0;					//Resetting counter
+	OCR1A = (uint16_t)ticks;	//Setting compare match value
+	TIFR1 |= (1 << OCF1A);		//Clear stale match
+	TCCR1B |= precaler_bits;	//Start
+	SREG = sreg;				//Setting SREG to previous values
 }
 
 void timer1_stop(void)
 {
-	uint8_t sreg = SREG;
-	cli();
-	TCCR1B &= ~PS_MASK;
-	TCNT1 = 0;
-	SREG = sreg;
+	uint8_t sreg = SREG;	//Storing SREG
+	cli();					//Clearing interrupts
+	TCCR1B &= ~PS_MASK;		//Stop
+	TCNT1 = 0;				//Resetting counter
+	SREG = sreg;			//Setting SREG to previous values
 }
