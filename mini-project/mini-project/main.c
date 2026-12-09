@@ -53,7 +53,7 @@ void pd_dig_w(uint8_t pin, uint8_t mode);
 
 //External interrupt
 #define INT0_SEN_CONT ((1<<ISC01)|(0<<ISC00)) //Falling edge
-#define DEBOUNCE 500
+#define DEBOUNCE 40
 
 //ADC
 #define VREF ((0<<REFS1)|(1<<REFS0)|(1<<ADLAR))
@@ -149,7 +149,7 @@ int main(void)
 		switch (state) 
 		{
 			case START:
-				pd_dig_w(GREEN_LED, HIGH);
+				pd_dig_w(GREEN_LED, HIGH); //Debug GREEN LED
 				while(!button_flag) // START button
 				{
 					
@@ -161,9 +161,11 @@ int main(void)
 				srand(TCNT0); //Set seed for rand
 				unlock_sec = (rand()%N_HAP_SEC); //randomising unlock section
 				state = NORMAL;
-				
-			case NORMAL:
 				pd_dig_w(GREEN_LED, LOW);
+				break;
+			
+			case NORMAL:
+				//pd_dig_w(GREEN_LED, LOW);
 				cur_pot_sec = section_hyst(pot_val, cur_pot_sec); //Checking section
 				change = check_sec(cur_pot_sec, &prev_pot_sec, unlock_sec);  //Checking change in section
 
@@ -180,13 +182,13 @@ int main(void)
 			case CLICK:
 				if (change == SEC_DIFF)
 				{
-					set_haptic(MAX_PWM);
-					timer1_start(WEAK);
+					set_haptic(MAX_PWM); 
+					timer1_start(WEAK); //Click time for not correct
 				}
 				else if (change == SEC_CORR)
 				{
-					set_haptic(MAX_PWM);
-					timer1_start(STRONG);
+					set_haptic(MAX_PWM); 
+					timer1_start(STRONG); //Click time for correct
 				}
 				state = NORMAL;
 				break;
@@ -194,7 +196,7 @@ int main(void)
 			case FAILED:
 				while (1)
 				{
-					pd_dig_w(RED_LED, HIGH);
+					pd_dig_w(RED_LED, HIGH); //Failed red led
 				}
 				//Sirens
 			default:
@@ -205,22 +207,22 @@ int main(void)
 
 ISR (ADC_vect)
 {
-	pot_val = ADCH;
-	ADCSRA |= (1 << ADSC);
+	pot_val = ADCH; //Read ADC into pot_val
+	ADCSRA |= (1 << ADSC); //start conversion
 }
 
 ISR (TIMER1_COMPA_vect)
 {
 	timer1_stop(); //Turning off timer1
-	if (t1_mode == MODE_HAP)
+	if (t1_mode == MODE_TIM) 
 	{
-		set_haptic(0); //Turning off haptic
+		if (~PIND & (1<<PIND2)) //if button still pressed
+		{
+			button_flag = true;
+		}	
+		t1_mode = MODE_HAP; //Make timer mode: haptic
 	}
-	else if ((t1_mode == MODE_TIM) && (~PIND & (1<<PIND2)))	
-	{
-		button_flag = true;
-		t1_mode = MODE_HAP;
-	}
+	set_haptic(0); //Turning off haptic
 }
 
 ISR (INT0_vect)
@@ -333,7 +335,6 @@ uint8_t check_sec(uint8_t cur_sec,
 	//If same section or no section
 	if ((cur_sec == temp_sec)||(cur_sec >= N_HAP_SEC))
 	{	
-		pd_dig_w(GREEN_LED, LOW);
 		return SEC_SAME;
 	}
 	//If different section 
