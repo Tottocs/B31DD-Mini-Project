@@ -9,6 +9,9 @@
 #include <avr/interrupt.h>
 #include <stdlib.h>
 #include <stdbool.h>
+
+#define F_CPU 16000000UL
+
 #include "include/timer1.h"
 
 
@@ -24,9 +27,7 @@ uint8_t check_sec(uint8_t cur_sec,
 				  uint8_t c_sec);
 void button_press(); 
 uint8_t section_hyst(uint8_t pot_val, uint8_t cur);
-void pd_dig_w(uint8_t pin, uint8_t mode);
-
-#define F_CPU 16000000UL	
+void pd_dig_w(uint8_t pin, uint8_t mode);	
 
 //Haptic time lengths (ms)
 #define STRONG 70
@@ -37,7 +38,6 @@ void pd_dig_w(uint8_t pin, uint8_t mode);
 #define START 1
 #define NORMAL 2
 #define CLICK 3 
-#define BUTTON 4
 #define SUCCESS 9
 #define FAILED 10
 
@@ -52,7 +52,8 @@ void pd_dig_w(uint8_t pin, uint8_t mode);
 
 
 //External interrupt
-#define INT0_SEN_CONT ((1<<ISC01)|(1<<ISC00))
+#define INT0_SEN_CONT ((1<<ISC01)|(0<<ISC00)) //Falling edge
+#define DEBOUNCE 500
 
 //ADC
 #define VREF ((0<<REFS1)|(1<<REFS0)|(1<<ADLAR))
@@ -79,6 +80,8 @@ N = 8
 #define T1_OP_MODE			(1<<WGM12)			//Set to CTC
 #define T1_PRESCALER_MODE	((1<<CS12)|(0<<CS11)|(0<<CS10)) //Set to clk0/256
 #define T1_INT_EN (1<<OCIE1A) //Enabling compare match A interrupt
+#define MODE_HAP 0
+#define MODE_TIM 1
 
 /*
 #define T1_PRESCALER_N 256UL
@@ -126,7 +129,8 @@ uint8_t unlock_sec = 0;
 uint8_t change = 0;
 
 uint8_t state = START;
-
+volatile uint8_t t1_mode = MODE_HAP;
+//volatile uint8_t t1_flag = LOW;
 
 int main(void)
 {
@@ -145,23 +149,23 @@ int main(void)
 		switch (state) 
 		{
 			case START:
-				pd_dig_w(RED_LED, HIGH);
-				while(!button_flag)
+				pd_dig_w(GREEN_LED, HIGH);
+				while(!button_flag) // START button
 				{
 					
 				}
 				button_flag = false;
-				cur_pot_sec = pot_val/N_HAP_SEC;
+				cur_pot_sec = pot_val/N_HAP_SEC; //initialise current pot val
 				prev_pot_sec = cur_pot_sec;
 				
-				srand(TCNT0);
-				unlock_sec = (rand()%N_HAP_SEC);
+				srand(TCNT0); //Set seed for rand
+				unlock_sec = (rand()%N_HAP_SEC); //randomising unlock section
 				state = NORMAL;
 				
 			case NORMAL:
-				pd_dig_w(RED_LED, LOW);
-				cur_pot_sec = section_hyst(pot_val, cur_pot_sec);
-				change = check_sec(cur_pot_sec, &prev_pot_sec, unlock_sec);
+				pd_dig_w(GREEN_LED, LOW);
+				cur_pot_sec = section_hyst(pot_val, cur_pot_sec); //Checking section
+				change = check_sec(cur_pot_sec, &prev_pot_sec, unlock_sec);  //Checking change in section
 
 				if (button_flag)
 				{
@@ -190,6 +194,7 @@ int main(void)
 			case FAILED:
 				while (1)
 				{
+					pd_dig_w(RED_LED, HIGH);
 				}
 				//Sirens
 			default:
@@ -206,13 +211,22 @@ ISR (ADC_vect)
 
 ISR (TIMER1_COMPA_vect)
 {
-	set_haptic(0);
-	timer1_stop();
+	timer1_stop(); //Turning off timer1
+	if (t1_mode == MODE_HAP)
+	{
+		set_haptic(0); //Turning off haptic
+	}
+	else if ((t1_mode == MODE_TIM) && (~PIND & (1<<PIND2)))	
+	{
+		button_flag = true;
+		t1_mode = MODE_HAP;
+	}
 }
 
 ISR (INT0_vect)
 {
-	button_flag = true;
+	t1_mode = MODE_TIM;
+	timer1_start(DEBOUNCE);
 }
 
 void init_timer0()
