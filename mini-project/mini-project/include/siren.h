@@ -9,9 +9,9 @@
 #ifndef SIREN_H_
 #define SIREN_H_
 
-void set_tone(uint16_t freq,
-			  volatile uint8_t pin, 
-			  volatile uint8_t* port_pnt);
+void init_siren(volatile uint8_t pin,
+				volatile uint8_t* port_pnt);
+void set_tone(uint16_t freq);
 void clr_tone();
 
 #endif /* SIREN_H_ */

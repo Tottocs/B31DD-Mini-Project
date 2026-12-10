@@ -35,11 +35,15 @@ uint8_t count_start;
 //Needs pin to be set as output
 //Needs global interrupts set
 
-void set_tone(uint16_t freq, volatile uint8_t pin, volatile uint8_t* port_pnt)
+void init_siren(volatile uint8_t pin, volatile uint8_t* port_pnt)
 {
 	//Storing pin
-	loc_port = port_pnt; 
+	loc_port = port_pnt;
 	loc_pin = pin;
+}
+
+void set_tone(uint16_t freq)
+{
 	//Calculating steps with CONST
 	steps = (uint16_t)((CONST/freq)-1);
 	//Increase 
