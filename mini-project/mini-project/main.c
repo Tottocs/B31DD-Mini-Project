@@ -14,17 +14,18 @@
 
 #include "include/timer1.h"
 #include "include/timer0hap.h"
+#include "include/adc.h"
+#include "include/siren.h"
 
 //inits
 void init_portd();
-void init_adc();
 void init_int0();
 
 //state functions
 void start();
 void normal();
 void click();
-
+void success();
 //support
 uint8_t check_sec(uint8_t cur_sec,
 				  uint8_t* addr_prev_sec,
@@ -34,22 +35,26 @@ uint8_t section_hyst(uint8_t pot_val, uint8_t cur);
 void pd_dig_w(uint8_t pin, uint8_t mode);	
 //button
 void button_press();
-void button_wait();
+void t1_wait();
 
 //States
-#define ERROR 0
+#define ERROR 0 //default
 #define START 1
 #define NORMAL 2
 #define CLICK 3 
-#define SUCCESS 9
+#define SUCCESS 8
+#define WIN 9
 #define FAILED 10
+
+//GAME PARAMETERS
+#define LVLS 3
 
 //Haptic time lengths (ms)
 #define STRONG 70
 #define WEAK 30
 
 //PORTS
-#define PORTD_DIR ((0<<PORTD2)|(1<<PORTD3)|(1<<PORTD4)|(1<<PORTD6))
+#define PORTD_DIR ((0<<PORTD2)|(1<<PORTD3)|(1<<PORTD4)|(1<<PORTD6)|(1<<PORTD7))
 #define PORTD_VAL (1<<PORTD2) //Pull-up int0 pin
 //#define PIN_B_DIR 0xFF //All output
 #define HIGH 1
@@ -90,24 +95,34 @@ pot value / 16 will give section when truncating
 #define T1_PRESCALER_MODE	((1<<CS12)|(0<<CS11)|(0<<CS10)) //Set to clk0/256
 #define T1_INT_EN (1<<OCIE1A) //Enabling compare match A interrupt
 #define MODE_HAP 0
-#define MODE_TIM 1
+#define MODE_BTN 1
+#define MODE_TIM 2
+
+//Siren
+#define SRN_SHORT 125	// 1/8
+#define SRN_LONG 250	// 1/4 
+//Frequency map			  C    D    E    F    G    A    B
+uint16_t freq[2][7] = { {261, 293, 330, 349, 392, 440, 494},	//4
+				        {523, 587, 659, 698, 783, 880, 988} };	//5
 
 volatile uint8_t pot_val = 0;
 uint8_t cur_pot_sec;
 uint8_t prev_pot_sec;
+volatile uint8_t t1_mode = MODE_HAP;
 
-volatile bool button_flag = false;
+volatile bool t1_flag = false;
 
 uint8_t unlock_sec = 0;
 uint8_t change = 0;
 
 uint8_t state = START;
-volatile uint8_t t1_mode = MODE_HAP;
+uint8_t cur_lvl = 1;
 
 int main(void)
 {
     //Setup
     init_portd();
+	init_siren(PORTD7, &PORTD);
 	init_int0();
     init_timer0();
 	init_timer1(0,(T1_OP_MODE|T1_PRESCALER_MODE),
@@ -133,10 +148,14 @@ int main(void)
 			case CLICK:
 				click();
 				break;
+			
+			case SUCCESS:
+				success();
+			break;
 				
 			case FAILED:
 				pd_dig_w(RED_LED, HIGH);
-				button_wait();
+				t1_wait();
 				pd_dig_w(RED_LED, LOW);
 				//Sirens
 			default:
@@ -148,20 +167,24 @@ int main(void)
 ISR (TIMER1_COMPA_vect)
 {
 	timer1_stop(); //Turning off timer1
-	if (t1_mode == MODE_TIM) 
+	if (t1_mode == MODE_TIM)
+	{
+		t1_flag = true;
+	}	
+	else if (t1_mode == MODE_BTN) 
 	{
 		if (~PIND & (1<<PIND2)) //if button still pressed
 		{
-			button_flag = true;
+			t1_flag = true;
 		}	
 		t1_mode = MODE_HAP; //Make timer mode: haptic
-	}
+	} 
 	set_haptic(0); //Turning off haptic
 }
 
 ISR (INT0_vect)
 {
-	t1_mode = MODE_TIM;
+	t1_mode = MODE_BTN;
 	timer1_start(DEBOUNCE);
 }
 
@@ -185,7 +208,7 @@ void init_int0()
 
 uint8_t check_sec(uint8_t cur_sec, 
 				  uint8_t* addr_prev_sec, 
-				  uint8_t c_sec)
+				  uint8_t chk_sec)
 {
 	// returns 0 (same section), 1 (different section), 2 (correct section)
 	uint8_t temp_sec;
@@ -197,12 +220,12 @@ uint8_t check_sec(uint8_t cur_sec,
 		return SEC_SAME;
 	}
 	//If different section 
-	else if (cur_sec != c_sec)
+	else if (cur_sec != chk_sec)
 	{
 		pd_dig_w(GREEN_LED, LOW);
 		return SEC_DIFF;
 	}
-	else if (cur_sec == c_sec)
+	else if (cur_sec == chk_sec)
 	{
 		pd_dig_w(GREEN_LED, HIGH);
 		return SEC_CORR;
@@ -223,7 +246,7 @@ void button_press()
 	{
 		state = SUCCESS;
 	}
-	button_flag = false;
+	t1_flag = false;
 }
 
 uint8_t section_hyst(uint8_t val, uint8_t cur)
@@ -253,13 +276,39 @@ void pd_dig_w(uint8_t pin, uint8_t mode)
 
 }
 
-void button_wait()
+void t1_wait()
 {
-	while(!button_flag) 
+	while(!t1_flag) //timer1 ISR sets flag
 	{
-		//not pressed
+		//wait
 	}
-	button_flag = false;
+	t1_flag = false;
+}
+
+void start()
+{
+	t1_wait();
+	cur_pot_sec = pot_val/N_HAP_SEC; //initialise current pot val
+	prev_pot_sec = cur_pot_sec;
+	
+	srand(TCNT0); //Set seed for rand
+	unlock_sec = (rand()%N_HAP_SEC); //randomising unlock section
+	state = NORMAL;
+}
+
+void normal()
+{
+	cur_pot_sec = section_hyst(pot_val, cur_pot_sec); //Checking section
+	change = check_sec(cur_pot_sec, &prev_pot_sec, unlock_sec);  //Checking change in section
+
+	if (t1_flag)
+	{
+		button_press();
+	}
+	else if (change)
+	{
+		state = CLICK;
+	}
 }
 
 void click()
@@ -277,28 +326,22 @@ void click()
 	state = NORMAL;
 }
 
-void normal()
+void success()
 {
-	cur_pot_sec = section_hyst(pot_val, cur_pot_sec); //Checking section
-	change = check_sec(cur_pot_sec, &prev_pot_sec, unlock_sec);  //Checking change in section
-
-	if (button_flag)
+	set_tone(freq[1][1]); //Turn on siren frequency 1
+	timer1_start(SRN_SHORT);
+	t1_wait();
+	set_tone(freq[0][5]); //Turn on siren frequency 2
+	timer1_start(SRN_SHORT);
+	t1_wait();
+	set_tone(freq[1][3]); //Turn on siren frequency 3
+	timer1_start(SRN_LONG);
+	t1_wait();	//Turn off siren
+	clr_tone();
+	if (cur_lvl >= LVLS)
 	{
-		button_press();
+		state = WIN;
+		return;
 	}
-	else if (change)
-	{
-		state = CLICK;
-	}
-}
-
-void start()
-{
-	button_wait();
-	cur_pot_sec = pot_val/N_HAP_SEC; //initialise current pot val
-	prev_pot_sec = cur_pot_sec;
-	
-	srand(TCNT0); //Set seed for rand
-	unlock_sec = (rand()%N_HAP_SEC); //randomising unlock section
-	state = NORMAL;
+	cur_lvl++;
 }
