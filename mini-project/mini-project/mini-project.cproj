@@ -154,6 +154,9 @@
     <Compile Include="include\adc.h">
       <SubType>compile</SubType>
     </Compile>
+    <Compile Include="include\siren.h">
+      <SubType>compile</SubType>
+    </Compile>
     <Compile Include="include\timer0hap.h">
       <SubType>compile</SubType>
     </Compile>
@@ -161,6 +164,9 @@
       <SubType>compile</SubType>
     </Compile>
     <Compile Include="main.c">
+      <SubType>compile</SubType>
+    </Compile>
+    <Compile Include="siren.c">
       <SubType>compile</SubType>
     </Compile>
     <Compile Include="timer0hap.c">
