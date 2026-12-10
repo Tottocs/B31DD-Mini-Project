@@ -9,11 +9,11 @@
 #include <avr/interrupt.h>
 #include "include/adc.h"
 
-uint8_t* adc_val_addr;
+volatile uint8_t* adc_val_addr;
 
 void init_adc(uint8_t admux,
 		 uint8_t adcsra,
-		 uint8_t* val_addr)
+		 volatile uint8_t* val_addr)
 {
 	ADMUX = admux;
 	ADCSRA = adcsra;

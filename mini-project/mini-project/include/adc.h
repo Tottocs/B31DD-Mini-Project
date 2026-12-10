@@ -10,7 +10,7 @@
 #define ADC_H_
 
 void init_adc(uint8_t admux,
-		 uint8_t adcsra,
-		 uint8_t* val_addr);
+			  uint8_t adcsra,
+			  volatile uint8_t* val_addr);
 
 #endif /* ADC_H_ */
