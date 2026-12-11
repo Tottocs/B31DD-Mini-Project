@@ -19,17 +19,18 @@
 #define PRESCALER_VAL 256
 #define TIMER_MAX (uint16_t)0x00FF
 #define CONST F_CPU/(PRESCALER_VAL)
+#define FREQ_CORR 2UL
 /*
 F_CPU/(PRESCALER*(OC+1)) = F_TONE
 OC = F_CPU/(PRESCALER*F_TONE)-1
 */
 
 uint16_t steps;
-uint8_t mult = 1;
-uint8_t mult_temp;
-uint8_t* loc_port;
-uint8_t loc_pin;
-uint8_t count_start;
+volatile uint8_t mult = 1;
+volatile uint8_t mult_temp;
+volatile uint8_t* loc_port;
+volatile uint8_t loc_pin;
+volatile uint8_t count_start;
 
 //READ BEFORE USE
 //Needs pin to be set as output
@@ -45,7 +46,7 @@ void init_siren(volatile uint8_t pin, volatile uint8_t* port_pnt)
 void set_tone(uint16_t freq)
 {
 	//Calculating steps with CONST
-	steps = (uint16_t)((CONST/freq)-1);
+	steps = (uint16_t)((CONST/(FREQ_CORR*freq))-1);
 	//Increase 
 	if (steps/TIMER_MAX > 0)
 	{
@@ -59,21 +60,21 @@ void set_tone(uint16_t freq)
 	mult_temp = mult;
 	count_start = (uint8_t)TIMER_MAX-steps;
 	TCNT2 = count_start;
-	TCCR2B = T2_PRESCALER;
 	TIMSK2 |= EN_INT;
+	TCCR2B = T2_PRESCALER;
 }
 
 void clr_tone()
 {
 	TCCR2B &= ~T2_PRESCALER;
+	TIMSK2 &= ~EN_INT;
 	*loc_port &= ~(1<<loc_pin);
 }
 
-ISR(TIMER1_OVF_vect)
+ISR(TIMER2_OVF_vect)
 {
 	TCNT2 = count_start;
-	mult--;
-	if (mult == 0)
+	if (--mult_temp == 0)
 	{
 		*loc_port ^= (1<<loc_pin);
 		mult_temp = mult;
