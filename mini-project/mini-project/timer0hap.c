@@ -17,10 +17,10 @@ N = 8
 
 #define MAX_PWM 255
 #define MIN_PWM 0
-#define T0_WAVEGEN_MODE_1 ((1<<WGM01)|(1<<WGM00))
+#define T0_WAVEGEN_MODE_1 ((1<<WGM01)|(1<<WGM00))	//Fast pwm mode
 #define T0_WAVEGEN_MODE_2 (0<<WGM02)
-#define T0_COMP_MATCH_A   ((1<<COM0A1)|(0<<COM0A0))
-#define T0_PRESCALER_MODE ((0<<CS02)|(1<<CS01)|(0<<CS00))
+#define T0_COMP_MATCH_A   ((1<<COM0A1)|(0<<COM0A0)) //clear on compare match
+#define T0_PRESCALER_MODE ((0<<CS02)|(1<<CS01)|(0<<CS00)) // clk/8
 
 void init_timer0()
 {
@@ -28,6 +28,7 @@ void init_timer0()
 	TCCR0A = T0_WAVEGEN_MODE_1|T0_COMP_MATCH_A;
 	TCCR0B = T0_PRESCALER_MODE|T0_WAVEGEN_MODE_2;
 }
+
 void set_haptic(uint8_t pwm)
 {
 	if (pwm == MIN_PWM)
