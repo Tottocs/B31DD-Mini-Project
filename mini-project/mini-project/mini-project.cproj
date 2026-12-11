@@ -154,6 +154,9 @@
     <Compile Include="include\adc.h">
       <SubType>compile</SubType>
     </Compile>
+    <Compile Include="include\serial.h">
+      <SubType>compile</SubType>
+    </Compile>
     <Compile Include="include\siren.h">
       <SubType>compile</SubType>
     </Compile>
@@ -164,6 +167,9 @@
       <SubType>compile</SubType>
     </Compile>
     <Compile Include="main.c">
+      <SubType>compile</SubType>
+    </Compile>
+    <Compile Include="serial.c">
       <SubType>compile</SubType>
     </Compile>
     <Compile Include="siren.c">
