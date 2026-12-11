@@ -5,17 +5,21 @@
  * Author : Tottcs
  */ 
 
+#ifndef F_CPU
+#define F_CPU 16000000UL
+#endif
+
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <stdlib.h>
 #include <stdbool.h>
-
-#define F_CPU 16000000UL
+#include <util/delay.h>
 
 #include "include/timer1.h"
 #include "include/timer0hap.h"
 #include "include/adc.h"
 #include "include/siren.h"
+#include "include/serial.h"
 
 //inits
 void init_portd();
@@ -26,6 +30,8 @@ void start();
 void normal();
 void click();
 void success();
+void win();
+void lose();
 //support
 uint8_t check_sec(uint8_t cur_sec,
 				  uint8_t* addr_prev_sec,
@@ -35,7 +41,11 @@ uint8_t section_hyst(uint8_t pot_val, uint8_t cur);
 void pd_dig_w(uint8_t pin, uint8_t mode);	
 //button
 void button_press();
-void t1_wait();
+void wait();
+void three_sounds();
+void lvl_up_sound();
+void win_sound();
+void lose_sound();
 
 //States
 #define ERROR 0 //default
@@ -99,18 +109,21 @@ pot value / 16 will give section when truncating
 #define MODE_TIM 2
 
 //Siren
-#define SRN_SHORT 125	// 1/8
-#define SRN_LONG 250	// 1/4 
+#define SRN_SHORT 250
+#define SRN_LONG 500
+#define N_NEENAW 3
+//Can possibly remove most of the frequency map
 //Frequency map			  C    D    E    F    G    A    B
 uint16_t freq[2][7] = { {261, 293, 330, 349, 392, 440, 494},	//4
 				        {523, 587, 659, 698, 783, 880, 988} };	//5
+uint16_t neenaw[2] = {960, 770};
 
 volatile uint8_t pot_val = 0;
 uint8_t cur_pot_sec;
 uint8_t prev_pot_sec;
 volatile uint8_t t1_mode = MODE_HAP;
 
-volatile bool t1_flag = false;
+volatile bool custom_flag = false;
 
 uint8_t unlock_sec = 0;
 uint8_t change = 0;
@@ -127,6 +140,7 @@ int main(void)
     init_timer0();
 	init_timer1(0,(T1_OP_MODE|T1_PRESCALER_MODE),
 				T1_INT_EN);
+	init_uart();
 	
     sei();
     init_adc((VREF|ADC_PIN),ADC_CONTROL, &pot_val);
@@ -136,6 +150,19 @@ int main(void)
 		switch (state) 
 		{
 			case START:
+				if (cur_lvl == 1)
+				{
+					uart_transmit("Welcome to safe cracking.");
+					uart_transmit("The dial will click when turned.");
+					uart_transmit("Try to feel the different clicks.");
+					uart_transmit("Pressing the button on a ");
+					uart_transmit("strong click will open the safe");
+					uart_transmit("READY: Click button to start.");	
+				}
+				else
+				{
+					uart_transmit("SAFE CRACKING DEVICE ON!!");
+				}
 				pd_dig_w(GREEN_LED, HIGH); //Debug GREEN LED
 				start();
 				pd_dig_w(GREEN_LED, LOW);
@@ -150,14 +177,22 @@ int main(void)
 				break;
 			
 			case SUCCESS:
+				uart_transmit("Well done, you went to the next level.");
+				uart_transmit("Ready for next level? Click the button.");
 				success();
-			break;
+				break;
+			
+			case WIN:
+				uart_transmit("YOU WON! The safe is open.");
+				win();
+				break;
 				
 			case FAILED:
+				uart_transmit("You lost! You have been caught!");
+				uart_transmit("Want to try again? Press the button.");
 				pd_dig_w(RED_LED, HIGH);
-				t1_wait();
+				lose();
 				pd_dig_w(RED_LED, LOW);
-				//Sirens
 			default:
 				state = START;
 		}
@@ -169,13 +204,13 @@ ISR (TIMER1_COMPA_vect)
 	timer1_stop(); //Turning off timer1
 	if (t1_mode == MODE_TIM)
 	{
-		t1_flag = true;
+		custom_flag = true;
 	}	
 	else if (t1_mode == MODE_BTN) 
 	{
 		if (~PIND & (1<<PIND2)) //if button still pressed
 		{
-			t1_flag = true;
+			custom_flag = true;
 		}	
 		t1_mode = MODE_HAP; //Make timer mode: haptic
 	} 
@@ -193,12 +228,6 @@ void init_portd()
 	DDRD = PORTD_DIR; //PWM OUT
 	PORTD = PORTD_VAL;
 }
-/*
-void init_portb()
-{
-	DDRB = PIN_B_DIR; //PWM OUT
-}
-*/
 
 void init_int0()
 {
@@ -246,7 +275,7 @@ void button_press()
 	{
 		state = SUCCESS;
 	}
-	t1_flag = false;
+	custom_flag = false;
 }
 
 uint8_t section_hyst(uint8_t val, uint8_t cur)
@@ -276,18 +305,19 @@ void pd_dig_w(uint8_t pin, uint8_t mode)
 
 }
 
-void t1_wait()
+void wait()
 {
-	while(!t1_flag) //timer1 ISR sets flag
+	//--Possibly add sleep
+	while(!custom_flag) //timer1 ISR sets flag
 	{
 		//wait
 	}
-	t1_flag = false;
+	custom_flag = false;
 }
 
 void start()
 {
-	t1_wait();
+	wait();
 	cur_pot_sec = pot_val/N_HAP_SEC; //initialise current pot val
 	prev_pot_sec = cur_pot_sec;
 	
@@ -301,7 +331,7 @@ void normal()
 	cur_pot_sec = section_hyst(pot_val, cur_pot_sec); //Checking section
 	change = check_sec(cur_pot_sec, &prev_pot_sec, unlock_sec);  //Checking change in section
 
-	if (t1_flag)
+	if (custom_flag)
 	{
 		button_press();
 	}
@@ -327,21 +357,94 @@ void click()
 }
 
 void success()
-{
-	set_tone(freq[1][1]); //Turn on siren frequency 1
-	timer1_start(SRN_SHORT);
-	t1_wait();
-	set_tone(freq[0][5]); //Turn on siren frequency 2
-	timer1_start(SRN_SHORT);
-	t1_wait();
-	set_tone(freq[1][3]); //Turn on siren frequency 3
-	timer1_start(SRN_LONG);
-	t1_wait();	//Turn off siren
-	clr_tone();
+{	
+	lvl_up_sound();
+	
 	if (cur_lvl >= LVLS)
 	{
 		state = WIN;
+		cur_lvl = 1;
 		return;
 	}
+	state = START;
 	cur_lvl++;
+}
+
+void win()
+{
+	lvl_up_sound();
+	lvl_up_sound();
+	
+	EIMSK &= ~(1<<INT0);	//Stopping INT0 from restarting timer
+	set_servo_pwm(MAX_PWM);	//unlock door
+	
+	while (PIND & (1<<PIND2)) {}     // wait for press
+	_delay_ms(DEBOUNCE);
+	while (!(PIND & (1<<PIND2))) {}  // wait for release
+	_delay_ms(DEBOUNCE);
+	
+	set_servo_pwm(MIN_PWM);          // relock (remove if unwanted)
+	_delay_ms(500);
+	servo_off();			//Turn timer1 back to original operation
+
+	EIFR = (1<<INTF0);		//Clearing stale interrupts
+	EIMSK |= (1<<INT0);		//Setting back interrupt	
+	state = START;	
+}
+
+void lose()
+{
+	lose_sound();
+	wait();
+}
+
+void three_sounds(uint16_t freq1,
+				  uint16_t freq2,
+				  uint16_t freq3)
+{
+	EIMSK &= ~(1<<INT0); //Turn off button interrupt
+	custom_flag = false;
+	t1_mode = MODE_TIM;
+	
+	set_tone(freq1); //freq[1][1]); //Turn on siren frequency 1
+	timer1_start(SRN_SHORT);
+	wait();
+	set_tone(freq2); //Turn on siren frequency 2
+	timer1_start(SRN_SHORT);
+	wait();
+	set_tone(freq3); //Turn on siren frequency 3
+	timer1_start(SRN_LONG);
+	wait();	
+	clr_tone();		 //Turn off siren
+	
+	EIFR  = (1<<INTF0); //Clear int0 flag
+	EIMSK |= (1<<INT0); //Turn button back on
+	t1_mode = MODE_HAP;
+}
+
+void lvl_up_sound()
+{
+	three_sounds(freq[1][0], freq[1][2], freq[1][5]);
+}
+
+void lose_sound()
+{
+	EIMSK &= ~(1<<INT0); //Turn off button interrupt
+	custom_flag = false;
+	t1_mode = MODE_TIM;
+	
+	for (uint8_t i = 0; i < N_NEENAW; i++)
+		{
+			set_tone(neenaw[0]); //Turn on siren
+			timer1_start(SRN_LONG);
+			wait();
+			set_tone(neenaw[1]); //Turn on siren
+			timer1_start(SRN_LONG);
+			wait();
+		}
+	clr_tone();		 //Turn off siren
+	
+	EIFR  = (1<<INTF0); //Clear int0 flag
+	EIMSK |= (1<<INT0); //Turn button back on
+	t1_mode = MODE_HAP;
 }
